@@ -10862,10 +10862,16 @@ function out(o){ return ContentService.createTextOutput(JSON.stringify(o)).setMi
       const name = (prompt("Vendor name for the new label tracker:") || "").trim();
       if(!name) return;
       const state = loadLabels();
-      const key = ensureVendorOnly(state, name);
+      // Match an existing vendor case-insensitively so "anchor" doesn't create a second "Anchor" card.
+      const existing = Object.keys(state.vendors || {}).find(k => k.toLowerCase() === name.toLowerCase());
+      const key = existing || ensureVendorOnly(state, name);
+      const alreadyShown = existing && state.vendors[key].manual;
+      // Flag it as added by hand so the tracker always lists it, even if it
+      // isn't one of the built-in HOMESTEAD_VENDORS names.
+      state.vendors[key].manual = true;
       saveLabels(state);
       markTabChanged("dashboard");
-      showToast(`Added a label tracker for ${key}`);
+      showToast(alreadyShown ? `${key} already has a label tracker` : `Added a label tracker for ${key}`);
       renderLabelTracker();
     }
 
@@ -11007,7 +11013,7 @@ function out(o){ return ContentService.createTextOutput(JSON.stringify(o)).setMi
       // Only Homestead vendors show here (matches "ANCHOR", "J&D Nursery", "Omega Farms"…).
       // Other vendors' sticker counts are kept, just not listed.
       const isHomesteadVendor = (name) => { const t = String(name || "").trim().toLowerCase(); return HOMESTEAD_VENDORS.some(v => { const k = v.toLowerCase(); return t === k || t.startsWith(k + " ") || k.startsWith(t + " ") || t.startsWith(k); }); };
-      const vendorNames = Object.keys(state.vendors || {}).filter(isHomesteadVendor).sort((a,b) => a.localeCompare(b));
+      const vendorNames = Object.keys(state.vendors || {}).filter(name => isHomesteadVendor(name) || (state.vendors[name] && state.vendors[name].manual)).sort((a,b) => a.localeCompare(b));
       const cardsHtml = vendorNames.length
         ? vendorNames.map(name => renderLabelVendorCard(name, state.vendors[name])).join("")
         : `<div class="labelTrackerEmpty">No Homestead vendor label trackers yet — add one to start tracking UPC stickers by nursery.</div>`;
