@@ -369,6 +369,12 @@
     .prebookLineHead{ display:grid; grid-template-columns:1.1fr 1.4fr 70px 120px 1.5fr 78px; gap:10px; padding:6px 14px; font-size:10.5px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--ink-2); background:var(--thead); }
     .prebookLine{ display:grid; grid-template-columns:1.1fr 1.4fr 70px 120px 1.5fr 78px; gap:10px; align-items:center; padding:10px 14px; border-top:1px solid var(--line-soft); }
     .prebookLine:hover{ background:var(--rowHover); }
+    .it_bookCell select{ max-width:100%; }
+    .it_bookHint{ display:block; font-size:10.5px; font-weight:600; margin-top:3px; line-height:1.2; color:var(--ink-2); }
+    .it_bookHint.info{ color:var(--moss); }
+    .it_bookHint.ok{ color:var(--state-ok-fg); }
+    .it_bookHint.warn{ color:var(--state-danger-fg); }
+    .it_book.bookHasMatch{ border-color:var(--moss); box-shadow:0 0 0 2px rgba(43,212,154,.25); }
     .prebookLineVendor{ font-weight:700; color:var(--ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .prebookLineItem{ color:var(--ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; display:flex; align-items:center; gap:6px; }
     .prebookLineQty{ font-weight:700; color:var(--ink); }
@@ -2784,6 +2790,15 @@
         <label><span class="lbl">Item</span><input id="pb_item" placeholder="Item"/></label>
       </div>
       <div class="row">
+        <label style="flex:1;"><span class="lbl">SKU (required)</span>
+          <span style="display:flex; gap:6px; align-items:center;">
+            <input id="pb_sku" inputmode="numeric" placeholder="Pick or type a SKU #" style="flex:1;"/>
+            <button id="pb_skuPickBtn" class="tinyBtn" type="button">🔎 Pick SKU</button>
+          </span>
+        </label>
+      </div>
+      <div class="note" id="pb_skuInfo" style="margin-top:-4px;"></div>
+      <div class="row">
         <label><span class="lbl">Quantity</span><input id="pb_qty" type="number" min="0" step="1" placeholder="Qty"/></label>
         <label><span class="lbl">Ready Date</span><input id="pb_date" type="date" required/></label>
       </div>
@@ -4459,7 +4474,7 @@
           name: vb.name || "", po: vb.po || truck?.po || "", status: vb.status || "Confirmed",
           items: (vb.items || []).map(x => ({
             item:x.item, racks:x.racks, cases:x.cases ?? "", qty:x.qty, notes:x.notes,
-            unit:x.unit ?? "", shelves:x.shelves ?? "", substituted:!!x.substituted, subbedFrom:x.subbedFrom || "", ...(x.st != null ? { st:x.st } : {}), ...(x.sku ? { sku:x.sku } : {}), ...(x.checked ? { checked:true } : {}), ...(x.bookId ? { bookId:x.bookId } : {}), ...(x.bookType ? { bookType:x.bookType } : {}), ...(x.avCategory ? { avCategory:x.avCategory, avSpec:x.avSpec ?? "" } : {})
+            unit:x.unit ?? "", shelves:x.shelves ?? "", substituted:!!x.substituted, subbedFrom:x.subbedFrom || "", ...(x.st != null ? { st:x.st } : {}), ...(x.sku ? { sku:x.sku } : {}), ...(x.checked ? { checked:true } : {}), ...(x.bookId ? { bookId:x.bookId } : {}), ...(x.bookType ? { bookType:x.bookType } : {}), ...(x.bookFrom ? { bookFrom:x.bookFrom } : {}), ...(x.avCategory ? { avCategory:x.avCategory, avSpec:x.avSpec ?? "" } : {})
           }))
         }))
       };
@@ -4601,7 +4616,7 @@
         ? `<th style="width:16%;">Unit / Count</th>`
         : `<th style="width:12%;">CC Rack Count</th>`;
       const shelvesCol = blockUsesShelves(block) ? `<th style="width:10%;">Shelves</th>` : ``;
-      return `<tr><th style="width:32%;">Item</th>${rackCol}${shelvesCol}<th style="width:11%;">Case Count</th><th style="width:11%;">Plant Qty</th><th style="width:9%;" title="Projected sell-through. Blank = the remembered/average ST shown in grey; type a number to set it for this line.">ST %</th><th>Notes</th><th style="width:9%;">Book</th><th style="width:1%;"></th></tr>`;
+      return `<tr><th style="width:28%;">Item</th>${rackCol}${shelvesCol}<th style="width:11%;">Case Count</th><th style="width:11%;">Plant Qty</th><th style="width:9%;" title="Projected sell-through. Blank = the remembered/average ST shown in grey; type a number to set it for this line.">ST %</th><th>Notes</th><th style="width:14%;">Book</th><th style="width:1%;"></th></tr>`;
     }
 
     function addVendorBlock(vendorWrapEl, block, vendorObj = { name:"", po:"", status:"Open", items:[{ item:"", racks:"", cases:"", qty:"", notes:"" }] }){
@@ -4670,8 +4685,8 @@
         if(tr.dataset.checked === "1"){ rec.checked = true; }
         if(tr.dataset.st !== undefined && tr.dataset.st !== "" && !isNaN(Number(tr.dataset.st))) rec.st = Number(tr.dataset.st);
         if(tr.dataset.sku) rec.sku = tr.dataset.sku;
-        const bookSel = tr.querySelector(".it_book");
-        if(bookSel && bookSel.value) rec.bookType = bookSel.value;
+        if(tr.dataset.bookLegacy) rec.bookType = tr.dataset.bookLegacy;
+        if(tr.dataset.bookFrom){ const [bt, bid] = tr.dataset.bookFrom.split(":"); rec.bookFrom = { type: bt, id: bid }; }
         if(tr.dataset.bookId) rec.bookId = tr.dataset.bookId;
         if(tr.dataset.avCategory){ rec.avCategory = tr.dataset.avCategory; rec.avSpec = tr.dataset.avSpec || ""; rec.racksAuto = tr.dataset.racksAuto; rec.casesAuto = tr.dataset.casesAuto; }
         items.push(rec);
@@ -4712,11 +4727,7 @@
         <td><input class="it_qty" type="number" step="1" placeholder="0" value="${escapeHtml(itemObj.qty ?? "")}"></td>
         <td class="it_stCell"><label class="stIn"><input class="it_st" type="number" min="0" max="150" step="0.1" inputmode="decimal" aria-label="Sell-through %" value="${itemObj.st != null && itemObj.st !== "" && !isNaN(Number(itemObj.st)) ? escapeHtml(String(Math.round(Number(itemObj.st) * 1000) / 10)) : ""}"><span>%</span></label><small class="it_stInfo"></small></td>
         <td><input class="it_notes" placeholder="Line notes (optional)" value="${escapeHtml(itemObj.notes ?? "")}"></td>
-        <td><select class="it_book" title="Reserve this line on the Booking tab">
-          <option value="" ${bookType===""?"selected":""}>—</option>
-          <option value="prebook" ${bookType==="prebook"?"selected":""}>📌 Pre Book</option>
-          <option value="tag" ${bookType==="tag"?"selected":""}>🏷️ Tag</option>
-        </select></td>
+        <td class="it_bookCell"><select class="it_book" title="Pull this line from a Pre Book / Tag (comes off its quantity), or reserve it on the Booking tab"></select><small class="it_bookHint"></small></td>
         <td><button class="tinyBtn danger" type="button" title="Remove item">x</button></td>
       `;
       if(itemObj.substituted){ tr.dataset.substituted = "1"; tr.dataset.subbedFrom = itemObj.subbedFrom || ""; }
@@ -4724,6 +4735,9 @@
       if(itemObj.st != null && itemObj.st !== ""){ tr.dataset.st = String(itemObj.st); }
       if(itemObj.sku){ tr.dataset.sku = String(itemObj.sku); }   // SKU picked for this line   // sell-through % set in ST by Truck
       tr.dataset.bookId = itemObj.bookId || "";
+      tr.dataset.bookLegacy = (bookType === "prebook" || bookType === "tag") ? bookType : "";
+      tr.dataset.bookFrom = (itemObj.bookFrom && itemObj.bookFrom.id) ? `${itemObj.bookFrom.type === "tag" ? "tag" : "prebook"}:${itemObj.bookFrom.id}` : "";
+      tr._block = block;
       // Rack auto-calc bookkeeping — only active on rows created from
       // checked Availability items (those carry avCategory/avSpec).
       // "Auto" flags start on and flip off the instant a person types
@@ -4788,8 +4802,121 @@
         inp.addEventListener("input", () => { tryAutoCalcRack(); updateAutoPosts(); recalcTotals(block); });
         inp.addEventListener("change", () => { tryAutoCalcRack(); updateAutoPosts(); recalcTotals(block); });
       });
+      const bookSel = tr.querySelector(".it_book");
+      bookSel.addEventListener("change", () => onBookSelectChange(tr, block));
+      // Re-check what's available each time the dropdown is opened (another
+      // order may have taken some since this row was drawn).
+      bookSel.addEventListener("focus", () => refreshBookSelect(tr, block));
+      bookSel.addEventListener("pointerdown", () => refreshBookSelect(tr, block));
       tbody.appendChild(tr);
+      refreshBookSelect(tr, block);
     }
+
+    // ---- Book column: draw this line from a Pre Book / Tag ----
+    // The dropdown lists every Pre Book / Tag that matches the line's item
+    // (loosely — see bookItemMatchScore), is from the same vendor, is ready
+    // by the end of this order's week, and still has quantity left. Picking
+    // one links the line to it; when the order is saved its quantity comes
+    // off that booking (see syncOrderClaims). The older "create a new
+    // booking from this line" choices are still there underneath.
+    function bookRowContext(tr, block){
+      block = block || tr._block || tr.closest(".truckBlock");
+      const vb = tr.closest(".vendorBlock");
+      return {
+        item: tr.querySelector(".it_item")?.value.trim() || "",
+        sku: tr.dataset.sku || "",
+        vendor: vb?.querySelector(".v_name")?.value.trim() || "",
+        pickupDate: block?.querySelector(".tb_pickup")?.value || "",
+        truckId: block?._editId || "",
+        keep: tr.dataset.bookFrom || ""
+      };
+    }
+    function bookShortDate(ymd){ const d = parseDate(ymd); return d ? d.toLocaleDateString(undefined, { month:"short", day:"numeric" }) : "no date"; }
+    // Quantity other lines in this same order builder already pull from a
+    // booking (so two lines can't both think the full amount is free).
+    function bookUsedByOtherRows(tr, key){
+      const root = tr.closest(".truckBlock")?.parentElement || document;
+      let used = 0;
+      root.querySelectorAll(".itemsTable tbody tr").forEach(o => {
+        if(o === tr || o.dataset.bookFrom !== key) return;
+        used += Number(o.querySelector(".it_qty")?.value || 0);
+      });
+      return used;
+    }
+    function refreshBookSelect(tr, block){
+      const sel = tr.querySelector(".it_book");
+      const hint = tr.querySelector(".it_bookHint");
+      if(!sel) return;
+      const ctx = bookRowContext(tr, block);
+      const matches = matchingBookings(ctx);
+      const cur = tr.dataset.bookFrom ? `from:${tr.dataset.bookFrom}` : (tr.dataset.bookLegacy || "");
+      const trunc = (x, n) => { x = String(x || ""); return x.length > n ? x.slice(0, n - 1) + "…" : x; };
+      let html = `<option value="">—</option>`;
+      if(matches.length){
+        html += `<optgroup label="Take from Booking (comes off its qty)">` + matches.map(m => {
+          const left = m.avail - bookUsedByOtherRows(tr, m.key);
+          const qtyTxt = Number(m.entry.qty) > 0 ? `${left} left` : "no qty set";
+          return `<option value="from:${escapeHtml(m.key)}">${m.type === "tag" ? "🏷️" : "📌"} ${escapeHtml(trunc(m.entry.item, 26))} · ${escapeHtml(trunc(m.entry.vendor, 12))} · ${escapeHtml(qtyTxt)} · ready ${escapeHtml(bookShortDate(m.entry.readyDate))}</option>`;
+        }).join("") + `</optgroup>`;
+      }
+      html += `<optgroup label="Reserve this line on Booking"><option value="prebook">＋ New Pre Book</option><option value="tag">＋ New Tag</option></optgroup>`;
+      sel.innerHTML = html;
+      sel.value = cur;
+      if(sel.value !== cur) sel.value = "";   // linked booking was deleted
+      sel.classList.toggle("bookHasMatch", !cur && matches.length > 0);
+      if(!hint) return;
+      if(tr.dataset.bookFrom){
+        const m = matches.find(x => x.key === tr.dataset.bookFrom);
+        if(!m){ hint.textContent = "⚠ booking no longer exists"; hint.className = "it_bookHint warn"; return; }
+        const left = m.avail - bookUsedByOtherRows(tr, m.key);
+        const q = Number(tr.querySelector(".it_qty")?.value || 0);
+        const nm = `${m.type === "tag" ? "🏷️" : "📌"} ${m.entry.item || "booking"}`;
+        hint.title = `${m.entry.item} · ${m.entry.vendor || "—"}${m.entry.sku ? " · SKU " + m.entry.sku : ""} · ready ${bookShortDate(m.entry.readyDate)}`;
+        if(Number(m.entry.qty) > 0 && q > left){ hint.textContent = `${nm} · ⚠ only ${left} left`; hint.className = "it_bookHint warn"; }
+        else { hint.textContent = Number(m.entry.qty) > 0 ? `${nm} · ${Math.max(0, left - q)} left after` : nm; hint.className = "it_bookHint ok"; }
+      } else if(!cur && matches.length){
+        hint.textContent = `${matches.length} booked match${matches.length === 1 ? "" : "es"}`;
+        hint.className = "it_bookHint info";
+      } else { hint.textContent = ""; hint.className = "it_bookHint"; }
+    }
+    function onBookSelectChange(tr, block){
+      const sel = tr.querySelector(".it_book");
+      const v = sel.value;
+      if(v.startsWith("from:")){
+        const key = v.slice(5);
+        tr.dataset.bookFrom = key;
+        tr.dataset.bookLegacy = "";
+        const m = matchingBookings(bookRowContext(tr, block)).find(x => x.key === key);
+        if(m){
+          const itemIn = tr.querySelector(".it_item");
+          if(itemIn && !itemIn.value.trim()) itemIn.value = m.entry.item || "";
+          if(m.entry.sku && !tr.dataset.sku) tr.dataset.sku = String(m.entry.sku);
+          const qtyIn = tr.querySelector(".it_qty");
+          const left = m.avail - bookUsedByOtherRows(tr, key);
+          if(qtyIn && !Number(qtyIn.value) && Number(m.entry.qty) > 0 && left > 0){ qtyIn.value = left; qtyIn.dispatchEvent(new Event("input", { bubbles:true })); }
+        }
+      } else {
+        tr.dataset.bookFrom = "";
+        tr.dataset.bookLegacy = (v === "prebook" || v === "tag") ? v : "";
+      }
+      refreshBookSelect(tr, block);
+    }
+    // Keep every row's Book dropdown current while the order is being built:
+    // typing an item name, changing the vendor, pickup date or a quantity
+    // all change what can be pulled.
+    let _bookRefreshT = null;
+    document.addEventListener("input", (e) => {
+      const t = e.target;
+      if(!t || !t.closest) return;
+      if(!t.matches(".it_item, .v_name, .tb_pickup, .it_qty, .tb_request")) return;
+      const block = t.closest(".truckBlock");
+      if(!block) return;
+      clearTimeout(_bookRefreshT);
+      _bookRefreshT = setTimeout(() => {
+        const root = block.parentElement || block;
+        root.querySelectorAll(".itemsTable tbody tr").forEach(tr => { if(tr.querySelector(".it_book")) refreshBookSelect(tr); });
+      }, 150);
+    }, true);
 
     // Live sell-through for one builder line: shows the ST it will use and the projected units sold.
     function stRowUpdate(tr){
@@ -4874,9 +5001,9 @@
           const unit = unitSel ? unitSel.value : "";
           const shelvesEl = tr.querySelector(".it_shelves");
           const shelves = shelvesEl ? Number(shelvesEl.value || 0) : undefined;
-          const bookSel = tr.querySelector(".it_book");
-          const bookType = bookSel ? bookSel.value : "";
-          if(item || racks || cases || qty || lineNotes || shelves || bookType){
+          const bookType = tr.dataset.bookLegacy || "";
+          const bookFrom = tr.dataset.bookFrom || "";
+          if(item || racks || cases || qty || lineNotes || shelves || bookType || bookFrom){
             const rec = { item, racks, cases, qty, notes: lineNotes };
             if(unit) rec.unit = unit;
             if(shelves !== undefined) rec.shelves = shelves;
@@ -4885,6 +5012,7 @@
             if(tr.dataset.st !== undefined && tr.dataset.st !== "" && !isNaN(Number(tr.dataset.st))) rec.st = Number(tr.dataset.st);
             if(tr.dataset.sku) rec.sku = tr.dataset.sku;
             if(bookType) rec.bookType = bookType;
+            if(bookFrom){ const [bt, bid] = bookFrom.split(":"); rec.bookFrom = { type: bt, id: bid }; }
             if(tr.dataset.bookId) rec.bookId = tr.dataset.bookId;
             items.push(rec);
           }
@@ -4940,6 +5068,7 @@
             rec.qty = it.qty || rec.qty || "";
             rec.readyDate = d.pickupDate || rec.readyDate || "";
             rec.orderTruckId = d.id || rec.orderTruckId || "";
+            if(!rec.sku && window.SkuBook){ try { const h = SkuBook.forLine(it, d.region); if(h){ rec.sku = h.e.sku; rec.skuDesc = h.e.desc; } } catch(_){} }
             changed = true;
           });
         });
@@ -4958,6 +5087,28 @@
         if(!d.pickupDate){ const rd = parseDate(d.requestDate); if(rd) d.pickupDate = fmtDate(pickupDateForRequest(rd, d.region)); }
         if(!d.pickupDate){ alert("Each truck needs a pickup date."); return; }
         if(d.vendorBlocks.length === 0){ alert("Each truck needs at least one vendor and/or item line."); return; }
+      }
+      // Lines pulling from a Pre Book / Tag: warn if they'd take more than is left.
+      {
+        const need = new Map();
+        datas.forEach(d => d.vendorBlocks.forEach(vb => vb.items.forEach(it => {
+          if(!it.bookFrom) return;
+          const k = `${it.bookFrom.type}:${it.bookFrom.id}`;
+          const cur = need.get(k) || { qty:0, truckIds:new Set(), item: it.item };
+          cur.qty += Number(it.qty) || 0; if(d.id) cur.truckIds.add(d.id);
+          need.set(k, cur);
+        })));
+        const over = [];
+        need.forEach((n, k) => {
+          const [type, id] = k.split(":");
+          const e = loadPrebookList(type).find(x => x.id === id);
+          if(!e){ over.push(`• ${n.item || "A line"}: its ${type === "tag" ? "tag" : "pre-book"} was deleted — the line will be saved without taking anything off.`); return; }
+          if(!(Number(e.qty) > 0)) return;
+          const own = (e.claims || []).filter(c => n.truckIds.has(c.orderTruckId)).reduce((s, c) => s + (Number(c.qty) || 0), 0);
+          const left = prebookRemaining(e) + own;
+          if(n.qty > left) over.push(`• ${e.item} (${e.vendor || "—"}): order takes ${n.qty}, only ${left} left`);
+        });
+        if(over.length && !confirm(`Heads up — Booking:\n\n${over.join("\n")}\n\nSave anyway?`)) return;
       }
       const trucks = loadTrucks();
       let lastWk = null;
@@ -4994,6 +5145,7 @@
       }
       syncOrderLinesToBooking(datas);
       saveTrucks(trucks);
+      syncOrderClaims(datas);
       if(Object.keys(vendorDeltaTotal).length) applyVendorLabelDeltas(vendorDeltaTotal, "Order saved");
       markTabChanged("order");
       showToast("Order saved");
@@ -5010,6 +5162,7 @@
       if(!confirm("Delete this order?")) return;
       const removedTruck = loadTrucks().find(t => t.id === editingTruckId);
       saveTrucks(loadTrucks().filter(t => t.id !== editingTruckId));
+      removeOrderClaims(editingTruckId);   // give its Pre Book / Tag quantities back
       if(removedTruck && removedTruck.labelQtyByVendor && Object.keys(removedTruck.labelQtyByVendor).length){
         const vd = {};
         Object.entries(normalizeVendorBreakdown(removedTruck.labelQtyByVendor)).forEach(([vendor, types]) => {
@@ -5049,7 +5202,7 @@
       // lines must not keep pointing at the same Booking entries as the
       // original (see syncOrderLinesToBooking), or editing/re-saving the
       // duplicate later would silently overwrite the original's booking.
-      (clone.vendorBlocks || []).forEach(vb => { delete vb.poFile; (vb.items || []).forEach(it => { delete it.bookId; delete it.checked; }); });
+      (clone.vendorBlocks || []).forEach(vb => { delete vb.poFile; (vb.items || []).forEach(it => { delete it.bookId; delete it.bookFrom; delete it.checked; }); });
       delete clone.invoicePaid;
       clone.history = [];
       pushTruckHistory(clone, `Duplicated from the ${t.pickupDate || "—"} order`);
@@ -8285,6 +8438,141 @@
       return (Number(entry.qty) || 0) - prebookClaimedTotal(entry);
     }
 
+    // --- Loose item-name matching for Booking ---------------------------
+    // "Monstera Adansonii", "MONSTERA ADANSONII", '6" Monstera' and
+    // '6" Monstera Swiss cheese' all count as the same item. Names are
+    // broken into words (case, punctuation and size marks ignored, and the
+    // SKU list's nicknames applied — swiss → monstera, ag → aglaonema…).
+    // Two names match when they share at least one real plant word and
+    // most of the shorter name's words. Sizes only block a match when both
+    // names give one and they differ (6" vs 10"); hanging baskets only
+    // match hanging baskets. A shared SKU always matches.
+    const BOOK_DESCRIPTOR_WORDS = new Set(["red","green","pink","white","yellow","orange","purple","gold","golden","silver","black","blue","lime","variegated","variegata","var","mini","large","small","medium","big","dwarf","mix","mixed","cheese","color","colors","colour","new","premium","deco","decor","cane","bush","tree","standard","std","table","top","tabletop","ceramic","cover","sleeve","upright","full","combo","hb","hanging","basket","baskets","plant","plants"]);
+    function bookWords(s){
+      if(window.SkuBook && SkuBook.words) return SkuBook.words(s);
+      return String(s || "").toLowerCase().replace(/(\d+(?:\.\d+)?)\s*(?:in(?:ch(?:es)?)?\b|["'”’])/g, " ").replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter(w => w && !/^\d+$/.test(w));
+    }
+    function bookSizeOf(s){
+      const m = String(s || "").toLowerCase().match(/(\d+(?:\.\d+)?)\s*(?:in(?:ch(?:es)?)?\b|["'”’])/);
+      return m ? Number(m[1]) : null;
+    }
+    const bookIsHB = (s) => /\bhb\b|hanging|basket/i.test(String(s || ""));
+    const bookWordHit = (a, b) => a === b || (Math.min(a.length, b.length) >= 4 && (a.startsWith(b) || b.startsWith(a)));
+    // Returns a score (0 = no match; higher = closer) for an item name
+    // (and optional SKU) against a Booking entry.
+    function bookItemMatchScore(entry, itemText, itemSku){
+      if(!entry) return 0;
+      const eSku = String(entry.sku || "").trim(), lSku = String(itemSku || "").trim();
+      if(eSku && lSku && eSku === lSku) return 10;
+      const a = String(entry.item || ""), b = String(itemText || "");
+      if(!a.trim() || !b.trim()) return 0;
+      const sa = bookSizeOf(a), sb = bookSizeOf(b);
+      if(sa && sb && sa !== sb) return 0;
+      if(bookIsHB(a) !== bookIsHB(b)) return 0;
+      const wa = [...new Set(bookWords(a))], wb = [...new Set(bookWords(b))];
+      if(!wa.length || !wb.length) return 0;
+      const shared = wa.filter(x => wb.some(y => bookWordHit(x, y)));
+      if(!shared.some(w => !BOOK_DESCRIPTOR_WORDS.has(w))) return 0;   // must share a real plant word, not just "red"
+      const ratio = shared.length / Math.min(wa.length, wb.length);
+      if(ratio < 0.5) return 0;
+      return ratio * 5 + shared.length + (sa && sb ? 1 : 0);
+    }
+    function bookItemMatch(entry, itemText, itemSku){ return bookItemMatchScore(entry, itemText, itemSku) > 0; }
+    // Vendors: "ANCHOR" = "Anchor" = "Anchor Nursery". Blank matches anything.
+    function bookVendorMatch(a, b){
+      const n = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+      const x = n(a), y = n(b);
+      if(!x || !y) return true;
+      return x === y || x.startsWith(y) || y.startsWith(x);
+    }
+    // The Booking entries an order line could draw from: matching item,
+    // same vendor, ready on or before the end of the order's week, with
+    // some quantity still left. The order's OWN earlier claims count as
+    // still available (so editing an order doesn't hide its own pick).
+    function matchingBookings({ item, sku, vendor, pickupDate, truckId, keep }){
+      const pd = parseDate(pickupDate);
+      const weekEnd = pd ? fmtDate(addDays(startOfWeek(pd), 6)) : null;
+      const out = [];
+      ["prebook", "tag"].forEach(type => {
+        loadPrebookList(type).forEach(e => {
+          const key = `${type}:${e.id}`;
+          const own = truckId ? (e.claims || []).filter(c => c.orderTruckId === truckId).reduce((s, c) => s + (Number(c.qty) || 0), 0) : 0;
+          const avail = prebookRemaining(e) + own;
+          const isKeep = keep === key;
+          const score = bookItemMatchScore(e, item, sku);
+          if(!isKeep){
+            if(truckId && e.orderTruckId === truckId) return;   // a booking this same order created — can't draw from itself
+            if(!score) return;
+            if(!bookVendorMatch(e.vendor, vendor)) return;
+            if(weekEnd && e.readyDate && e.readyDate > weekEnd) return;
+            if(Number(e.qty) > 0 && avail <= 0) return;
+          }
+          out.push({ type, entry: e, key, avail, score });
+        });
+      });
+      return out.sort((x, y) => (y.score - x.score) || String(x.entry.readyDate || "").localeCompare(String(y.entry.readyDate || "")));
+    }
+    // Free-text search on the Booking tab: plain text match on any field,
+    // OR a loose item-name match ("monstera" finds "6\" Monstera Swiss Cheese").
+    function bookSearchMatch(p, search){
+      const s = String(search || "").trim().toLowerCase();
+      if(!s) return true;
+      const hay = [p.vendor, p.item, p.location, p.sku, p.skuDesc].map(x => String(x || "").toLowerCase()).join(" | ");
+      if(hay.includes(s)) return true;
+      const digits = s.replace(/\D/g, "");
+      if(digits.length >= 4 && String(p.sku || "").includes(digits)) return true;
+      if(bookItemMatch(p, search)) return true;
+      if(p.skuDesc && bookItemMatch({ item: p.skuDesc }, search)) return true;
+      return false;
+    }
+    // Order lines set to "draw from" a Booking entry (it.bookFrom =
+    // { type, id }) take their quantity off that entry as a claim, tagged
+    // with the order's id. Every save of an order replaces that order's
+    // claims with what its lines say now, so edits move the count both
+    // ways and nothing gets counted twice.
+    function syncOrderClaims(datas){
+      const lists = { prebook: loadPrebookList("prebook"), tag: loadPrebookList("tag") };
+      const ids = new Set(datas.map(d => d.id).filter(Boolean));
+      const old = new Map();
+      let changed = false;
+      Object.entries(lists).forEach(([type, list]) => list.forEach(e => {
+        const keepC = [];
+        (e.claims || []).forEach(c => {
+          if(c.orderTruckId && ids.has(c.orderTruckId)){ old.set(`${type}:${e.id}|${c.orderTruckId}|${c.orderLine}`, c); changed = true; }
+          else keepC.push(c);
+        });
+        e.claims = keepC;
+      }));
+      const who = (getUser() && getUser().name) || "—";
+      datas.forEach(d => (d.vendorBlocks || []).forEach((vb, vi) => (vb.items || []).forEach((it, ii) => {
+        if(!it.bookFrom || !it.bookFrom.id) return;
+        const type = it.bookFrom.type === "tag" ? "tag" : "prebook";
+        const e = lists[type].find(x => x.id === it.bookFrom.id);
+        const qty = Number(it.qty) || 0;
+        if(!e || qty <= 0) return;
+        const line = `${vi}|${ii}`;
+        const prev = old.get(`${type}:${e.id}|${d.id}|${line}`);
+        const same = prev && Number(prev.qty) === qty;
+        e.claims = e.claims || [];
+        e.claims.push({ id: prev ? prev.id : cryptoRandomId(), qty, po: vb.po || "", by: same ? (prev.by || who) : who, at: same ? prev.at : new Date().toISOString(), orderTruckId: d.id, orderLine: line, fromOrder: true, pickupDate: d.pickupDate || "", vendor: vb.name || "", item: it.item || "" });
+        changed = true;
+      })));
+      if(changed){
+        savePrebookList("prebook", lists.prebook);
+        savePrebookList("tag", lists.tag);
+        markTabChanged("prebook");
+      }
+    }
+    function removeOrderClaims(truckId){
+      if(!truckId) return;
+      ["prebook", "tag"].forEach(type => {
+        const list = loadPrebookList(type);
+        let changed = false;
+        list.forEach(e => { const n = (e.claims || []).length; e.claims = (e.claims || []).filter(c => c.orderTruckId !== truckId); if(e.claims.length !== n) changed = true; });
+        if(changed){ savePrebookList(type, list); markTabChanged("prebook"); }
+      });
+    }
+
     // Which season tab is showing. Every pre-book/tag in that season is
     // listed as one flat list, soonest ready date first — no year step and
     // no month sub-grouping (a line's own Ready Date still shows its year).
@@ -8341,6 +8629,48 @@
       if(el) el.textContent = h ? `Themed to ${h.emoji} ${h.name} — the ready date above is unaffected.` : "";
     }
     document.getElementById("pb_holiday").addEventListener("change", updatePrebookHolidayPreview);
+
+    // --- SKU on a Pre Book / Tag ---
+    // Every booking needs a SKU so it can be matched to order lines exactly.
+    // The box shows what the typed/picked SKU is, or suggests one from the
+    // item name (the same automatic match the Order Tracker uses).
+    function pbSkuEntry(sku){
+      const s = String(sku || "").trim();
+      if(!s || !window.SkuBook) return null;
+      return SkuBook.book().bySku.get(s) || null;
+    }
+    function updatePbSkuInfo(){
+      const el = document.getElementById("pb_skuInfo");
+      if(!el) return;
+      const sku = document.getElementById("pb_sku").value.trim();
+      const item = document.getElementById("pb_item").value.trim();
+      const money = (x) => x == null || x === "" ? "" : ` · $${Number(x).toFixed(2)}`;
+      if(sku){
+        const e = pbSkuEntry(sku);
+        el.innerHTML = e
+          ? `✓ <b>${escapeHtml(e.sku)}</b> · ${escapeHtml(e.desc)}${escapeHtml(money(e.retail))}`
+          : `<span style="color:var(--state-danger-fg);">⚠ SKU ${escapeHtml(sku)} isn't on the SKU list — use 🔎 Pick SKU to find the right one.</span>`;
+        return;
+      }
+      const sug = (item && window.SkuBook) ? SkuBook.auto(item) : null;
+      el.innerHTML = sug
+        ? `Suggested: <b>${escapeHtml(sug.e.sku)}</b> · ${escapeHtml(sug.e.desc)}${escapeHtml(money(sug.e.retail))} <button type="button" class="tinyBtn" id="pb_skuUseSug" data-sku="${escapeHtml(sug.e.sku)}">Use this</button>`
+        : `No SKU picked yet${item ? "" : " — type the item, then pick its SKU"}.`;
+      const b = document.getElementById("pb_skuUseSug");
+      if(b) b.addEventListener("click", () => { document.getElementById("pb_sku").value = b.dataset.sku; updatePbSkuInfo(); });
+    }
+    document.getElementById("pb_sku").addEventListener("input", updatePbSkuInfo);
+    document.getElementById("pb_item").addEventListener("input", updatePbSkuInfo);
+    document.getElementById("pb_skuPickBtn").addEventListener("click", () => {
+      if(!window.SkuBook || !SkuBook.pick){ alert("The SKU list isn't loaded yet."); return; }
+      const item = document.getElementById("pb_item").value.trim();
+      SkuBook.pick(item, document.getElementById("pb_sku").value.trim(), (sku) => {
+        document.getElementById("pb_sku").value = sku || "";
+        const e = pbSkuEntry(sku);
+        if(e && !document.getElementById("pb_item").value.trim()) document.getElementById("pb_item").value = e.desc;
+        updatePbSkuInfo();
+      });
+    });
     function openPrebookModal(entry, prefillDate, mode){
       editingPrebookId = entry?.id ?? null;
       // Which kind (Pre Book vs Tag) this entry is/becomes — an existing
@@ -8353,6 +8683,8 @@
       document.getElementById("prebookModalTitle").textContent = editingPrebookId ? (isTag ? "Edit Tag" : "Edit Pre-Book") : (isTag ? "Tag Item" : "Pre-book Item");
       document.getElementById("pb_vendor").value = entry?.vendor || "";
       document.getElementById("pb_item").value = entry?.item || "";
+      document.getElementById("pb_sku").value = entry?.sku || "";
+      updatePbSkuInfo();
       document.getElementById("pb_qty").value = entry?.qty ?? "";
       document.getElementById("pb_date").value = entry?.readyDate || prefillDate || fmtDate(new Date());
       document.getElementById("pb_location").value = entry?.location || "";
@@ -8387,6 +8719,11 @@
       const location = document.getElementById("pb_location").value.trim();
       const holidayKey = document.getElementById("pb_holiday").value || "";
       if(!vendor || !item){ alert("Vendor and Item are required."); return; }
+      const sku = document.getElementById("pb_sku").value.trim();
+      if(!sku){ alert("Pick a SKU for this item (🔎 Pick SKU, or use the suggested one)."); return; }
+      const skuEnt = pbSkuEntry(sku);
+      if(window.SkuBook && !skuEnt){ alert(`SKU ${sku} isn't on the SKU list. Use 🔎 Pick SKU to find the right one.`); return; }
+      const skuDesc = skuEnt ? skuEnt.desc : "";
       if(!readyDate){ alert("Pick a ready date."); return; }
       // Pre Book and Tag are separate lists — editing an existing entry
       // always writes back to the list it already lives in (its type can't
@@ -8396,9 +8733,9 @@
       const list = loadPrebookList(type);
       if(editingPrebookId){
         const idx = list.findIndex(x => x.id === editingPrebookId);
-        if(idx >= 0) list[idx] = { ...list[idx], vendor, item, qty, readyDate, location, holidayKey };
+        if(idx >= 0) list[idx] = { ...list[idx], vendor, item, sku, skuDesc, qty, readyDate, location, holidayKey };
       } else {
-        list.push({ id: cryptoRandomId(), type, vendor, item, qty, readyDate, location, holidayKey, claims: [], createdAt: new Date().toISOString() });
+        list.push({ id: cryptoRandomId(), type, vendor, item, sku, skuDesc, qty, readyDate, location, holidayKey, claims: [], createdAt: new Date().toISOString() });
       }
       savePrebookList(type, list);
       markTabChanged("prebook");
@@ -8444,9 +8781,12 @@
       listEl.innerHTML = claims.map(c => `
         <div class="prebookClaimRow" data-id="${c.id}">
           <span class="prebookClaimRowQty">${escapeHtml(String(c.qty))}</span>
-          <span class="prebookClaimRowMeta">${escapeHtml(c.by || "—")}${c.po ? ` · PO ${escapeHtml(c.po)}` : ""}${c.at ? ` · ${escapeHtml(new Date(c.at).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}))}` : ""}</span>
-          <button type="button" class="tinyBtn danger prebookClaimRowRemove" title="Remove this claim">x</button>
+          <span class="prebookClaimRowMeta">${escapeHtml(c.by || "—")}${c.po ? ` · PO ${escapeHtml(c.po)}` : ""}${c.fromOrder ? ` · 🚚 on order${c.pickupDate ? " for " + escapeHtml(prettyDay(c.pickupDate)) : ""}` : ""}${c.at ? ` · ${escapeHtml(new Date(c.at).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}))}` : ""}</span>
+          ${c.fromOrder
+            ? (loadTrucks().some(t => t.id === c.orderTruckId) ? `<button type="button" class="tinyBtn xlJumpBtn" data-xl-jump-truck="${escapeHtml(c.orderTruckId)}" title="This came off automatically from an order line — change it on the order">Open order</button>` : `<button type="button" class="tinyBtn danger prebookClaimRowRemove" title="The order this came from is gone — remove this claim">x</button>`)
+            : `<button type="button" class="tinyBtn danger prebookClaimRowRemove" title="Remove this claim">x</button>`}
         </div>`).join("");
+      listEl.querySelectorAll(".xlJumpBtn").forEach(b => b.addEventListener("click", () => setTimeout(closePrebookClaimModal, 0)));
       listEl.querySelectorAll(".prebookClaimRowRemove").forEach(btn => {
         btn.addEventListener("click", () => {
           const cid = btn.closest(".prebookClaimRow").dataset.id;
@@ -8486,7 +8826,7 @@
       const takeLabel = p.type === "tag" ? "Take" : "Claim";
       row.innerHTML = `
         <div class="prebookLineVendor">${p.vendor ? xl("vendor", p.vendor, p.vendor) : "—"}</div>
-        <div class="prebookLineItem">${h ? `<span class="prebookHolidayDot" title="${escapeHtml(h.name)}">${h.emoji}</span>` : ""}${p.item ? xl("item", p.item, p.item) : "Item"}${p.orderTruckId && loadTrucks().some(t => t.id === p.orderTruckId) ? `<button type="button" class="xlJumpBtn" data-xl-jump-truck="${escapeHtml(p.orderTruckId)}" title="Open the order this was booked from">${icon("truck")}On order</button>` : ""}${p.location ? `<span class="prebookLineLoc" title="Location">📍 ${escapeHtml(p.location)}</span>` : ""}</div>
+        <div class="prebookLineItem">${h ? `<span class="prebookHolidayDot" title="${escapeHtml(h.name)}">${h.emoji}</span>` : ""}${p.item ? xl("item", p.item, p.item) : "Item"}${p.sku ? `<span class="prebookLineLoc" title="${escapeHtml(p.skuDesc || "SKU")}">SKU ${escapeHtml(p.sku)}</span>` : `<span class="prebookLineLoc" style="color:var(--state-warn-fg);" title="Edit this line to pick its SKU">No SKU</span>`}${p.orderTruckId && loadTrucks().some(t => t.id === p.orderTruckId) ? `<button type="button" class="xlJumpBtn" data-xl-jump-truck="${escapeHtml(p.orderTruckId)}" title="Open the order this was booked from">${icon("truck")}On order</button>` : ""}${p.location ? `<span class="prebookLineLoc" title="Location">📍 ${escapeHtml(p.location)}</span>` : ""}</div>
         <div class="prebookLineQty">${totalQty || "—"}</div>
         <div class="prebookLineDate">${escapeHtml(dateLabel)}</div>
         <div class="prebookClaimWrap">
@@ -8555,7 +8895,7 @@
       const statusFilter = document.getElementById("prebookStatusFilter").value;
       let items = loadPrebookList(prebookViewMode).slice();
       if(search){
-        items = items.filter(p => (p.vendor||"").toLowerCase().includes(search) || (p.item||"").toLowerCase().includes(search) || (p.location||"").toLowerCase().includes(search));
+        items = items.filter(p => bookSearchMatch(p, search));
       }
       const isTaken = (p) => { const r = prebookRemaining(p); return Number(p.qty) > 0 && r <= 0; };
 
@@ -12744,9 +13084,9 @@ function out(o){ return ContentService.createTextOutput(JSON.stringify(o)).setMi
         }
         const iss = issues().filter(i => isOpenIssue(i) && ((i.truckId === t.id && (!i.vendor || !vName || matches("vendor", i.vendor, vName))) || (i.checkinWeek === t.weekKey && vName && matches("vendor", i.vendor, vName))));
         if(iss.length) out.push(`<button type="button" class="xlChip warn" ${go({ page:"issues", id: iss[0].id })} title="Open issues on this order">⚠ ${iss.length} issue${iss.length === 1 ? "" : "s"}</button>`);
-        const booked = (vb.items || []).filter(it => it.bookId);
+        const booked = (vb.items || []).filter(it => it.bookId || (it.bookFrom && it.bookFrom.id));
         if(booked.length){
-          const first = bookings().find(p => p.id === booked[0].bookId);
+          const first = bookings().find(p => p.id === (booked[0].bookId || booked[0].bookFrom.id));
           if(first) out.push(`<button type="button" class="xlChip info" ${go({ page:"prebook", type:first.type, id:first.id })} title="Lines on this order that are booked">📌 ${booked.length} booked</button>`);
         }
         return out.join("");
@@ -13117,7 +13457,7 @@ function out(o){ return ContentService.createTextOutput(JSON.stringify(o)).setMi
       function render(keepFocus){
         const b = book(), body = modal.querySelector("#skuBody");
         const assigning = !!ctx;
-        modal.querySelector("#skuTitle").textContent = assigning ? `SKU for “${ctx.it.item}”` : "SKU search";
+        modal.querySelector("#skuTitle").textContent = assigning ? (ctx.it.item ? `SKU for “${ctx.it.item}”` : "Pick a SKU") : "SKU search";
         const cur = assigning ? forLine(ctx.it, ctx.region) : null, sugg = assigning ? (auto(ctx.it.item) || {}).e : null;
         let list = search(q, secF);
         if(assigning && !q){
@@ -13127,8 +13467,8 @@ function out(o){ return ContentService.createTextOutput(JSON.stringify(o)).setMi
         }
         body.innerHTML = `
           ${assigning ? `<div class="skuNow">${cur ? `Now: <b>${escapeHtml(cur.e.sku)}</b> · ${escapeHtml(cur.e.desc)} <small>(${escapeHtml(cur.why)})</small>` : "No SKU linked yet."}${NOTES_ONLY.test(ctx.region) ? `<div class="skuNoteOnly">${escapeHtml(ctx.region)} order: no automatic SKU. Only a SKU named in the line's Notes, or one you pick here for this line.</div>` : ""}
-            <div class="skuScope"><label><input type="radio" name="skuScope" value="item" ${scope === "item" ? "checked" : ""}> Every “${escapeHtml(ctx.it.item)}” (team)</label><label><input type="radio" name="skuScope" value="line" ${scope === "line" ? "checked" : ""}> This line only</label>
-            ${cur && cur.how !== "auto" ? `<button type="button" class="tinyBtn" data-sku="reset">↺ Back to automatic</button>` : ""}</div></div>` : ""}
+            ${ctx.cb ? "</div>" : `<div class="skuScope"><label><input type="radio" name="skuScope" value="item" ${scope === "item" ? "checked" : ""}> Every “${escapeHtml(ctx.it.item)}” (team)</label><label><input type="radio" name="skuScope" value="line" ${scope === "line" ? "checked" : ""}> This line only</label>
+            ${cur && cur.how !== "auto" ? `<button type="button" class="tinyBtn" data-sku="reset">↺ Back to automatic</button>` : ""}</div></div>`}` : ""}
           <input type="search" class="skuSearch" data-sku="q" placeholder="Search SKU #, UPC, or name (e.g. aglaonema, 1014933182)…" value="${escapeHtml(q)}">
           <div class="skuSecs"><button type="button" class="${!secF ? "on" : ""}" data-sku-sec="">All</button>${sections().map(s => `<button type="button" class="${secF === s ? "on" : ""}" data-sku-sec="${escapeHtml(s)}">${escapeHtml(s)}</button>`).join("")}</div>
           ${assigning && !q ? `<div class="skuHint">Best matches for this item. Search to see all ${b.entries.length.toLocaleString()} SKUs.</div>` : `<div class="skuHint">${list.length.toLocaleString()} SKU${list.length === 1 ? "" : "s"}${list.length > 150 ? " · showing the first 150, search to narrow" : ""}</div>`}
@@ -13171,6 +13511,7 @@ function out(o){ return ContentService.createTextOutput(JSON.stringify(o)).setMi
         else if(a === "reset") apply(null);
       }
       function apply(sku){
+        if(ctx && ctx.cb){ const cb = ctx.cb; close(); cb(sku); return; }
         const trucks = loadTrucks(), tr = trucks.find(x => x.id === ctx.tid);
         const it = tr && tr.vendorBlocks?.[ctx.v]?.items?.[ctx.i];
         if(!it) return close();
@@ -13198,6 +13539,15 @@ function out(o){ return ContentService.createTextOutput(JSON.stringify(o)).setMi
         modal.classList.add("active"); modal.setAttribute("aria-hidden", "false");
         setTimeout(() => modal.querySelector(".skuSearch")?.focus(), 30);
       }
+      // Generic picker (used by Booking): opens the same SKU search, seeded
+      // with an item name, and hands the chosen SKU to onPick.
+      function pick(item, curSku, onPick){
+        ensureModal(); q = ""; secF = "";
+        ctx = { it: { item: item || "", ...(curSku ? { sku: curSku } : {}) }, region: "", cb: onPick };
+        render();
+        modal.classList.add("active"); modal.setAttribute("aria-hidden", "false");
+        setTimeout(() => modal.querySelector(".skuSearch")?.focus(), 30);
+      }
       function close(){ if(modal){ modal.classList.remove("active"); modal.setAttribute("aria-hidden", "true"); } ctx = null; }
       function chip(t, vIdx, iIdx, it){
         const r = forLine(it, t.region);
@@ -13213,7 +13563,7 @@ function out(o){ return ContentService.createTextOutput(JSON.stringify(o)).setMi
         const s = e.target.closest && e.target.closest("[data-sku-open]");
         if(s){ e.preventDefault(); open(null); }
       }, true);
-      return { auto, forLine, search, chip, open, close, importFile, book, words };
+      return { auto, forLine, search, chip, open, pick, close, importFile, book, words };
     })();
     window.SkuBook = SkuBook;
 
